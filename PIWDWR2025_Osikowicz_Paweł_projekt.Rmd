@@ -1,0 +1,813 @@
+---
+title: "Projekt"
+author: "Osikowicz Paweł"
+date: "`r Sys.Date()`"
+output: 
+  html_document:
+    theme: cerulean
+    toc: yes
+    toc_float:
+      collapsed: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+------------------------------------------------------------------------------------------------
+<span style="font-size: 16px"> Komendy dla wyglądu strony html: </span> 
+
+ul li { padding: 7px 0px; }
+
+------------------------------------------------------------------------------------------------
+
+# Ładowanie bibliotek i sprawdzenie danych
+
+```{r}
+suppressWarnings({
+  suppressMessages({
+  library(dplyr)
+  library(plotly)
+  library(readxl)
+  library(gt)
+  library(plotly)
+  library(stringr) 
+  library(microbenchmark)
+  require(htmltools)
+  })
+})
+
+
+dane_c = read_excel('zestaw4_H01_2011_01.xlsx')
+if (sum(is.na(dane_c)) == 0) {print('Nie ma domyślnie brakujących danych')}
+
+
+
+```
+
+
+# 1. Opis danych
+<span style="font-size: 16px">
+Dane pochodzą z pomiaru H0 oraz składają się z obserwacji z różnych urządzeń pobranych w styczniu 2011 roku.  </br>
+Obserwacje te opisują prędkość i kierunek wiatru, ciśnienie i temperaturę na różnych wysokościach na przestrzeni całego miesiąca. </br>
+Urządzenia pomiarowe to:  </span>
+
+
+<ul>
+  <li> CH1 - CH6 - anemometry mierzące prędkość wiatru w m/s. Wykorzystywać będziemy jedynie anemometry CH4-CH6</li>
+  <li>CH7,CH8    - wiatrowskazy, podające kierunek wiatru w stopniach (północ jako 0 stopni)</li>
+  <li> CH9 - czujnik wilgotności podający pomiary w procentach (jako stosunek ilości pary wodnej w powietrzu, do możliwie największej przy maksymalnym                  nasyceniu)</li>
+  <li>CH10 - czujnik ciśnienia podający pomiary w hektopaskalach  </li>
+  <li>CH11 - czujnik temperatury w stopniach Celsiusza  </li>
+  <li>CH12 - Logger podający napięcie w Voltach, przydatny do wykrywania awarii/przerw w dostawie prądu.  </li>
+</ul>
+<span style="font-size: 16px"> Poniżej podane zostały urządzenia wraz z wysokością na której zostały zamontowane: </span>
+
+
+```{r}
+urzadzenia = c('CH1','CH2','CH3','CH4','CH5','CH6','CH7','CH8','CH9','CH10','CH11','CH12')
+typ = c('anemometr','wiatrowskaz','czujnik wilgotności','czujnik ciśnienia','czujnik temperatury','logger')
+jednostka = c('m/s','stopnie kątowe', '%','hPa','stopnie Celsjusza','wolty')
+wysokość = c('81,00m','--','--','80,60m','60,90m','40,90m','78,30m','38,60m','12,00m','12,00m','14,00m','12,00m')
+
+przyrzady =data.frame(Urządzenie  = urzadzenia,Typ = numeric(12), Jednostka = numeric(12),Wysokość = wysokość)
+przyrzady$Typ[1:6] = typ[1]
+przyrzady$Typ[7:8] = typ[2]
+przyrzady$Jednostka[1:6] = jednostka[1]
+przyrzady$Jednostka[7:8] = jednostka[2]
+
+for (i in 9:12) {
+  przyrzady$Typ[i] = typ[i-6]
+  przyrzady$Jednostka[i] = jednostka[i-6]}
+
+
+przyrzady %>%
+  gt() %>%
+  tab_header("Przyrządy pomiarowe") %>%
+  tab_spanner(
+    label = "Parametry",
+    columns = c(Typ, Jednostka,Wysokość)) %>%
+  data_color(
+    columns = everything(),
+    rows = c(1,2,3),
+    palette = c('grey')
+  ) %>%
+  tab_footnote(
+    footnote = "Te anemometry nie będą przez nas wykorzystywane w dalszej analizie",
+    locations = cells_body(columns = Urządzenie, rows = c(1,2,3)) )
+
+
+```
+
+
+
+
+
+# 2. Wykres z przymarznięciami
+
+<span style="font-size: 16px">
+Przyjrzyjmy się, jakie były średnie prędkości wiatru zmierzone przez poszczególne anemometry. </br>
+Dodatkową informację otrzymamy dodając wykres temperatury.
+</span>
+
+```{r}
+rys <- plot_ly(dane_c,height = 500,width = 800)
+
+y2 <- list(
+  overlaying = "y",
+  side = "right",
+  title = "temperatura")
+
+
+rys %>% 
+  add_trace(x = ~Date_and_Time_Stamp, y = ~CH4Avg, name = "Anemometr 4", mode = "lines", type = "scatter") %>%
+  add_trace(x = ~Date_and_Time_Stamp, y = ~CH5Avg, name = "Anemometr 5", mode = "lines", type = "scatter") %>%
+  add_trace(x = ~Date_and_Time_Stamp, y = ~CH6Avg, name = "Anemometr 6", mode = "lines", type = "scatter") %>%
+  add_trace(x = ~Date_and_Time_Stamp, y = ~CH11Avg, name = "Temperatura", yaxis = "y2", mode = "lines", type = "scatter") %>%
+  layout(
+  title = "Wykres anemometrów oraz temperatury", 
+  yaxis2 = y2,
+  xaxis = list(title="data"),
+  yaxis = list(title="średnia prędkość wiatru"),
+  legend=list(x= 0.80,y=0.99)
+  ) -> rys
+
+
+rys
+
+```
+<b>
+<span style="font-size: 16px;color: #007BA7">
+Widoczne są przymarznięcia anemometrów w okolicach 15,16 oraz 20-22 stycznia.
+</span></b></br>
+<span style="font-size: 16px">
+Ciekawym faktem jest to, że przymarznięcia w dniach 20-22 stycznia wcale nie występowały przy najniższych temperaturach, ale przy przejściu z względnie wysokich (5 stopni Celsjusza) do tych poniżej zera. </br>
+Jest to spowodowane faktem, iż do zamarznięcia przyrządów najprawdopodobniej wystąpić musi deszcz, który oczywiście nie może wystąpić jeżeli temperatura jest poniżej zera. Stąd największe przerwy w danych po nagłym spadku 
+temperatury. W poniższym kroku postaramy się pozbyć danych opisujących przymarznięcia. Dzięki temu nie będą one wpływały negatywnie na dalszą analizę 
+</span>
+
+# 3. Funkcja przygotowania danych
+
+
+```{r}
+
+
+f_przyg_dane = function(X){
+X$id = 1:dim(X)[1]
+
+X %>%
+  filter(CH11Avg < 1 & CH4Avg <=0.5 & CH4SD <0.1) %>%
+  select(id) -> id_CH4
+  id4 = pull(id_CH4,id)
+  X$CH4Avg[id4] = NA
+  
+X %>%
+  filter(CH11Avg < 1 & CH5Avg <=0.5 & CH5SD <0.1) %>%
+  select(id) -> id_CH5
+  id5 = pull(id_CH5,id)
+  X$CH5Avg[id5] = NA
+
+X %>%
+  filter(CH11Avg < 1 & CH6Avg <=0.5 & CH6SD <0.1) %>%
+  select(id) -> id_CH6
+  id6 = pull(id_CH6,id)
+  X$CH6Avg[id6] = NA
+
+
+
+X %>%
+  mutate(
+    sektor = case_when(
+      (CH7Avg <=45  | CH7Avg >=315) ~ 'N', 
+      (CH7Avg <=135 & CH7Avg >=45) ~ 'E',
+      (CH7Avg <=225 & CH7Avg >=135) ~ 'S',
+      (CH7Avg <=315 & CH7Avg >=225) ~ 'W'
+    )
+  ) -> X
+  
+  
+X %>%
+  select(Date_and_Time_Stamp,CH4Avg,CH5Avg,CH6Avg,CH7Avg,CH8Avg,sektor) -> X
+
+return(X)
+}
+f_przyg_dane(dane_c) -> dane
+
+
+
+```
+
+
+
+
+
+
+
+# 4. Wykres po usunięciu błędnych pomiarów
+
+```{r}
+rysunek = function(dane,dane_c){
+D = dane
+D$temp = dane_c$CH11Avg
+  
+  
+rys <- plot_ly(D,height = 500,width = 800)
+
+y2 <- list(
+  overlaying = "y",
+  side = "right",
+  title = "temperatura")
+
+
+rys %>% 
+  add_trace(x = ~Date_and_Time_Stamp, y = ~CH4Avg, name = "Anemometr 4", mode = "lines", type = "scatter") %>%
+  add_trace(x = ~Date_and_Time_Stamp, y = ~CH5Avg, name = "Anemometr 5", mode = "lines", type = "scatter") %>%
+  add_trace(x = ~Date_and_Time_Stamp, y = ~CH6Avg, name = "Anemometr 6", mode = "lines", type = "scatter") %>%
+  add_trace(x = ~Date_and_Time_Stamp, y = ~temp, name = "Temperatura", yaxis = "y2", mode = "lines", type = "scatter") %>%
+  layout(
+  title = "Wykres anemometrów oraz temperatury", 
+  yaxis2 = y2,
+  xaxis = list(title="data"),
+  yaxis = list(title="średnia prędkość wiatru"),
+  legend=list(x= 0.85,y=0.95)
+  ) -> rys
+
+
+return(rys)
+}
+
+rys = rysunek(dane,dane_c)
+rys
+```
+<b><span style="font-size: 16px;color: #007BA7">
+Widzimy, że w czasie gdy miały miejsce przemarznięcia nastąpiło usunięcie danych.
+</span></b>
+
+
+
+<span style="font-size: 16px">
+Sprawdźmy jak sprawdza się nasz kod związany z tworzeniem powyższych wykresów oraz z przygotowaniem danych pod względem szybkości wykonania. </br>
+Widzimy, że najwolniej wykonywany jest kod związany z obróbką danych, co nie jest niespodziewane. </br>
+Samo tworzenie wykresów nie zużywa dużej ilości zasobów komputera. </span>
+
+# 5. Testy wydajności autobenchmark
+```{r}
+test = microbenchmark(
+    sama_obróbka = {f_przyg_dane(dane_c)},
+    sam_wykres = {rysunek(dane,dane_c)},
+    obróbka_danych_i_wykred={df=f_przyg_dane(dane_c);rysunek(df,dane_c)}
+)
+suppressWarnings({
+autoplot(test)+
+labs(
+    title = "Test wydajności",
+    x = "Czas wykonania w mikrosekundach"
+  )
+  
+  
+})
+
+```
+
+# 6. Profil pionowy wiatru
+<span style="font-size: 16px">
+W tej części zajmiemy się stworzeniem profilu pionowego wiatru za pomocą dwóch metod:
+<ul>
+  <li>wykładnik Hellmana-Suttona </li>
+  <li>prawo logarytmiczne </li>
+  </ul>
+ </span>
+
+
+## 6.1 Wykładnik Hellmana-Suttona
+<span style="font-size: 16px">
+Wykładnik ten jest oparty o wzór: </br>
+<center>
+$V(h) = V_1 \cdot \left( \frac{h}{h_1}\right)^w$,
+</center></br>
+gdzie $V(h)$ to średnia prędkość na wysokości $h$, a $V_1$ oraz $h_1$ to znane stałe ($V_1$ -  prędkość na wysokości $h_1$).
+</br>
+Aby wyliczyć wykładnik $w$ musimy obliczyć średnie prędkości zmierzone przez anemometry na wybranych wysokościach.
+Załóżmy, że $V_1$ będzie odpowiadało anemometrowi CH4, $V_2$ CH5, a $V_3$ CH6. Wykładnik możemy wyliczyć w następujący sposób:
+
+<center>
+$w = \frac{\ln V_2 - \ln V_1}{\ln h_2 - \ln h_1}$</br>
+</center></br>
+</span>
+
+
+```{r}
+V_1 = mean(na.omit(dane$CH4Avg))
+V_2 = mean(na.omit(dane$CH5Avg))
+V_3 = mean(na.omit(dane$CH6Avg))
+h_1 = 80.6
+h_2 = 60.9
+h_3 = 40.9
+w = (log(V_2) - log(V_1)) / (log(h_2) - log(h_1))
+```
+<span style="font-size: 16px">
+Mając obliczony wykładnik, możemy stworzyć funkcję $V(h)$
+</span>
+```{r}
+V = function(h) {return(V_1 *(h/h_1)^w)}
+```
+## 6.2 Prawo logarytmiczne
+<span style="font-size: 16px">
+Drugim sposobem na wyliczanie średniej prędkości wiatru jest prawo logarytmiczne dane wzorem: </br>
+<center>
+$V(h)=V_1 \cdot \frac{\ln(h/z_0)}{\ln(h_1/z_0)}$,
+</center></br>
+gdzie jedynym nowym oznaczeniem jest $z_0$ pokazujące szorstkość terenu - to ten współczynnik musimy wyliczyć, podobnie jak w poprzednim sposobie.</br>
+Otrzymujemy wtedy:
+<center>
+$z_0 = \left(\frac{h_1^{V_2/V_1}}{h_2}\right)^{\frac{1}{v_2/v_1 - 1 }}$,
+</center></br>
+
+</span>
+```{r}
+z_0 = exp((h_1^w * log(h_2) - h_2^w * log(h_1)   )/(h_1^w - h_2^w ))
+```
+<span style="font-size: 16px">
+Mając wyliczony współczynnik $z_0$ możemy zdefiniować kolejną funkcję $V_{ln}(h)$liczącą średnią prędkość wiatru, tym razem opartą o prawo logarytmiczne
+</span>
+```{r}
+V_log = function(h){return(V_1 *log(h/z_0)/log(h_1/z_0))}
+```
+
+
+## 6.3 Wykres profilu pionowego 
+
+<span style="font-size: 16px">
+Mając funkcje $V(h)$ oparte o te dwie metody, możemy przejść do wykresu, który porówna obie krzywe oraz prawdziwe dane na wysokościach $h_1,h_2$ oraz $h_3$
+</span>
+
+```{r}
+dziedzina  = seq(10,130,0.1)
+V_wart = V(dziedzina)
+V_log_wart = V_log(dziedzina)
+
+wykres = plot_ly(line=list(width=2.6))
+wykres %>% 
+  add_trace(x = dziedzina, y = V_wart, type='scatter',mode='lines',name='V(h)') %>% 
+  add_trace(x = dziedzina, y = V_log_wart, type='scatter',mode='lines',name='V_ln(h)') %>%
+  add_trace(x = c(h_1,h_2,h_3),y=c(V_1,V_2,V_3),inherit = FALSE,name='Wartości z danych',type = "scatter", mode = "markers",marker = list(symbol = 'diamond',size=11)) %>%
+  layout(xaxis=list(title="wysokość w m"),
+         yaxis=list(title="prędkość w m/s"),
+         title=list(text="Porównanie prędkości wyliczonej z użyciem V(h) i V_ln(h)"),
+         legend=list(title=list(text="Rodzaj funkcji"))) -> wykres
+
+wykres
+```
+
+
+
+<span style="font-size: 16px;color: #007BA7">
+Widzimy, że oba wykresy celnie przewidują wartości średnie wiatru na wysokościach z danych.
+Większe różnice są widoczne na niższych wysokościach. Nie jest to dla nas problemem, gdyż turbiny prądotwórcze są zazwyczaj montowane na wyższych wysokościach </span>
+
+
+
+
+
+
+# 7. Róża wiatrów
+<div style="font-size: 16px">
+
+W tej części przypatrzymy się na rozkład wiatru z podziałem na kierunki. Do tego celu najlepiej nada się tak zwana róża wiatrów. 
+
+```{r}
+
+
+#ilość obserwacji dla każdego z sektorów, aby policzyć jak często wiatr o danej prędkości jest w danym kierunku
+dane %>%
+  group_by(sektor) %>%
+  count() -> rozmiary
+rozmiary = rozmiary[[2]]  # Musimy to zrobić aby zamienić dataframe na wektor, wtedy łatwiej się dane pobiera - kolejność w wektorze E N S W
+
+
+
+dane %>%
+  filter(CH4Avg < 4) %>%
+  group_by(sektor) %>%
+  count() -> obserwacje_0_do_4 #zliczamy, ile jest obserwacji o prędkości 0-4 m/s i grupujemy względem sektora wiatru
+obserwacje_0_do_4$n =   obserwacje_0_do_4$n / rozmiary  #wyliczamy proporcję
+
+
+
+dane %>%
+  filter(CH4Avg >=4 & CH4Avg < 8) %>%
+  group_by(sektor) %>%
+  count() -> obserwacje_4_do_8
+obserwacje_4_do_8$n =   obserwacje_4_do_8$n / rozmiary
+
+
+
+dane %>%
+  filter(CH4Avg >=8 & CH4Avg < 12) %>%
+  group_by(sektor) %>%
+  count() -> obserwacje_8_do_12
+obserwacje_8_do_12$n =   obserwacje_8_do_12$n / rozmiary
+
+
+
+dane %>%
+  filter(CH4Avg >=12 & CH4Avg < 16 ) %>%
+  group_by(sektor) %>%
+  count() -> obserwacje_12_do_16_x
+obserwacje_12_do_16_x$n =   obserwacje_12_do_16_x$n / rozmiary[4]  #tutaj jest tylko jeden wiersz dla W - dlatego dzielimy przez rozmiary[4], nie rozmiary
+
+
+
+obserwacje_0_do_4 = obserwacje_0_do_4[c(2,1,3,4),]  #ustawienie kolejności NESW
+obserwacje_4_do_8 = obserwacje_4_do_8[c(2,1,3,4),]
+obserwacje_8_do_12 = obserwacje_8_do_12[c(2,1,3,4),]
+
+
+obserwacje_12_do_16 = data.frame(sektor = c('N','E','S',obserwacje_12_do_16_x[[1]]     ),n=c(0,0,0, obserwacje_12_do_16_x[[2]]  )) # żeby też były 4 obserwacje - dla ułatwienia
+
+
+
+obserwacje_0_do_4$predkosc = '0-4 m/s'
+obserwacje_4_do_8$predkosc = '4-8 m/s'
+obserwacje_8_do_12$predkosc = '8-12 m/s'
+obserwacje_12_do_16$predkosc = '12-16 m/s'
+
+
+
+rbind(obserwacje_12_do_16,obserwacje_8_do_12,obserwacje_4_do_8,obserwacje_0_do_4) -> macierz
+macierz$n = round(100*macierz$n ,2)
+
+
+
+
+
+macierz$predkosc <- factor(macierz$predkosc,  levels = c("12-16 m/s","8-12 m/s","4-8 m/s","0-4 m/s" ), ordered = TRUE) # po to, żeby pokazywało po kolei od środka od najwolniejszego
+#wiatru do najszybszego na końcu. Inaczej pokazywało bardzo dziwnie (najwolniejszy, najszybszy, wolny, szybki)
+
+plot_ly(macierz, r=~n,theta=~sektor, type="barpolar", color=~predkosc,colors = c("#fa0000", "#f26c05", "#f5d600", "#239023")) %>% 
+  layout(
+    title =list(text = 'Róża wiatrów z anemometru CH4',x = 0),
+    legend = list(title = list(text = "prędkość wiatru")),
+    polar=list(
+      angularaxis = list(direction = "clockwise")))
+```
+
+
+Z wykresu widzimy, że jedynym kierunkiem w jakim wieje bardzo mocny wiatr (12-16 m/s) jest zachód.  </br>
+Nie jest to dziwne, gdyż najsilniejsze wiatry zimą to właśnie wiatry zachodnie. </br>
+Duża część wiatrów północnych i wschodnich to wiatry słabe, nie przekraczające 4 metrów na sekundę. </br>
+Możemy wywnioskować, że w przyszłości najbardziej optymalnym ustawieniem turbin wiatrowych było by ustawienie w kierunku zachodu tak, aby wykorzystać w pełni te mocne wiatry zimowe.
+
+
+
+
+
+
+
+
+
+
+# 8. Histogram anemometru CH4
+
+Teraz przyjrzyjmy się danym z anemometru CH4, który jest najwyżej położonym anemometrem z naszego zestawu - jest on położony na wysokości 80.60m.
+
+```{r}
+p <-    
+ ggplot(na.omit(dane), aes(na.omit(CH4Avg))) +
+  geom_histogram(binwidth=1,fill = "#007BA7")
+p = plotly::ggplotly(p)
+
+
+p %>%
+    layout(xaxis=list(title='prędkość w m/s'),
+         yaxis=list(title='ilość obserwacji'),
+         title=list(text='Liczba obserwacji o danej średniej prędkości z anemometru CH4',y = 0.998)) -> p
+p
+
+```
+
+
+Rozkład obserwacji względem prędkości wiatru podany powyżej daje nam pewne informacje. 
+Między innymi wiatry skrajnie szybkie (rzędu 11-16 m/s) zdarzały się wyjątkowo rzadko. Ilość obserwacji przy tych prędkościach waha się w okolicach 25, co jest znacznie mniejszą liczbą niż na przykład wiatry słabe,
+których ilość już na poziomie 1m/s jest wyższa.
+Przeważają wiatry średnie na poziomie 5-7 m/s.
+
+Przyglądając się rozkładowi obserwacji widzimy, że jest dosyć regularny. Liniowy szybki wzrost początkowy oraz nagły lecz spowalniający spadek po osiągnięciu mediany. 
+Możemy zatem przypuszczać, że istnieje jakiś rozkład prawdopodobieństwa, który owy kształt dobrze przybliża.
+
+Takim rozkładem jest <b> rozkład Weibulla. </b>
+
+
+## 8.1 Estymacja parametrów Weibulla:
+
+Rozkład Weibulla wyraża się wzorem  
+<center>
+$f(x,\lambda,k)=\dfrac{k}{\lambda} \left(\dfrac{x}{\lambda}  \right)^{k-1}e^{-(x/k)^k}$ dla $x\geq0$,
+</center><br>
+gdzie $k$ to parametr kształtu, a $\lambda$ parametr skali. Najczęściej właśnie ten rozkład jest używany do modelowania prędkości wiatrów. <br>
+Do estymacji jego parametrów wykorzystamy bibliotekę fitdistrplus.
+
+
+```{r}
+suppressWarnings({
+  suppressMessages({ library(fitdistrplus) })})
+
+
+
+
+
+dane_rozklad = dane$CH4Avg
+dane_rozklad = dane_rozklad[is.na(dane_rozklad) == FALSE]
+
+
+
+suppressWarnings({
+    parametry=fitdist(dane_rozklad, "weibull")})
+
+kształt = parametry$estimate[1]
+skala = parametry$estimate[2]
+
+
+
+
+
+suppressWarnings({
+  suppressMessages({
+detach("package:fitdistrplus", unload = TRUE) # była kolizja w Select - MASS ma swoją która nie działa tak jak z dplyr
+detach("package:MASS", unload = TRUE)
+  })})
+
+print(paste('Parametry rozkładu Weibulla: kształt =', round(kształt,4),'oraz skala =',round(skala ,4)  ))
+```
+ 
+ 
+ 
+ 
+ 
+Mając parametry $k$ oraz $\lambda$ możemy nanieść teoretyczną gęstość prawdopodobieństwa na poprzedni wykres.
+Wykres ten przeskalowany został tak, aby określał proporcję wiatru danej prędkości do wszystkich obserwacji.
+ 
+```{r}
+
+p <-    
+ ggplot(na.omit(dane), aes(na.omit(CH4Avg))) +
+  geom_histogram(aes(y = after_stat(count / sum(count) )),binwidth=1,fill = "#007BA7") + 
+  geom_function(fun = function(x)  (dweibull(x, shape = kształt, scale = skala)), linewidth = 1, colour = "black")
+p = plotly::ggplotly(p)
+
+
+p %>%
+    layout(xaxis=list(title='prędkość w m/s'),
+         yaxis=list(title='proporcja obserwacji'),
+         title=list(text='Rozkład średniej prędkości wiatru z CH4',y = 0.998)) -> p
+p
+
+
+
+
+
+
+```
+
+
+# 9. Produkcja energii z wybranych turbin
+
+Mając wy-estymowane parametry rozkładu Weibulla, możemy sprawdzić, jaką potencjalną produkcję energii jesteśmy w stanie wytworzyć w danym miejscu.
+Wybierzemy do tej analizy trzy przykładowe turbiny: Alstom ECO122, Enercon E-82 oraz Vestas V90
+
+```{r}
+names = c('Alstom ECO122 (2700kW)', ' Enercon E-82 (2350kW)','Vestas V90 (2000kW)')
+power = c(7607.53,4806.55,4360.69)
+mtrx = data.frame('model' = names,'prod'=power)
+mtrx %>%
+  gt() %>%
+  tab_header("Potencjalna roczna produkcja energii") %>%
+  cols_label(
+    model = "Model turbiny",
+    prod = "Produkcja energii w MWh"
+  ) 
+
+
+
+
+```
+Model turbiny o największej mocy potencjalnie sprawdzi się najlepiej spośród wybranych trzech. </br>
+Oznacza to, że wiatry które występują w terenie badawczym są na tyle silne, że turbiny o mocy mniejszej niż 2700kW są nie wystarczające.
+
+
+
+# 10. Wykresy z podziałem na kierunki wiatru dla anemometru CH4
+Przypatrzmy się teraz, jak dokładnie wygląda siła oraz rozkład wiatru dla najwyżej położonego anemometru CH4, wraz z podziałem na kierunki wiatru.
+
+```{r}
+dane %>%
+  filter(sektor == 'N')%>%
+  select(CH4Avg) -> N
+
+dane %>%
+  filter(sektor == 'E') %>%
+  select(CH4Avg)-> E
+
+dane %>%
+  filter(sektor == 'S') %>%
+  select(CH4Avg) -> S
+
+dane %>%
+  filter(sektor == 'W') %>%
+  select(CH4Avg) -> W
+
+
+
+# bingroup żeby ilość binów nie spadała gdy wybierzemy np wiatry wschodnie
+plot_ly(alpha = 0.7) %>%
+  add_histogram(na.omit(N$CH4Avg),bingroup=1,name='Północny')%>%
+  add_histogram(na.omit(E$CH4Avg),bingroup=1,name='Wschodni') %>%
+  add_histogram(na.omit(S$CH4Avg),bingroup=1,name='Południowy') %>%
+  add_histogram(na.omit(W$CH4Avg),bingroup=1,name='Zachodni') %>%
+  layout(barmode = "overlay",
+         title = "Histogram wiatrów CH4 z podziałem na kierunki",
+         xaxis = list(title="Prędkość wiatru w m/s"),
+         yaxis = list(title="Liczba obserwacji"))
+  
+
+
+plot_ly(type = "box") %>%
+  add_trace(y=~na.omit(N$CH4Avg),name='Północny') %>%
+  add_trace(y=~na.omit(E$CH4Avg),name='Wschodni') %>%
+  add_trace(y=~na.omit(S$CH4Avg),name='Południowy') %>%
+  add_trace(y=~na.omit(W$CH4Avg),name='Zachodni') %>%
+  layout(title = "Wykres wąsy wiatru z CH4 z podziałem na kierunki",
+         yaxis = list(title="Prędkośc wiatru w m/s") )
+
+```
+
+Z histogramu oraz z wykresu ramka - wąsy widzimy wyraźnie, że najsilniejsze i najczęstsze wiatry to wiatry zachodnie oraz południowe. 
+Wiatry południowe są jednak mniej skrajne, a ich prędkości są głównie w granicach 5-8 m/s.
+Z kolei wiatry północne charakteryzują się wyższymi prędkościami, sięgającymi nawet 15 m/s
+Oznacza to, że montując turbiny prądotwórcze powinniśmy je ustawić tak, aby właśnie wiatry zachodnie zostały najbardziej wykorzystane.
+
+
+
+
+# 11. Średnie wiatry dla poszczególnych anemometrów
+
+Przyjrzyjmy się jakie są średnie prędkości wiatrów w ciągu dni zmierzone poszczególnymi anemometrami.
+
+
+
+
+```{r}
+dane_dzienne = dane
+dane_dzienne$dzień = format(dane_dzienne$Date_and_Time_Stamp, "%d") #aby pobrać dzień miesiąca
+
+
+
+dane_dzienne %>%
+  select(-Date_and_Time_Stamp, -CH7Avg, -CH8Avg, -sektor) -> dane_dzienne
+
+
+dane_dzienne %>%
+  group_by(dzień) %>%
+  summarise(
+    CH4Avg_mean = mean(CH4Avg,na.rm=TRUE), #na rm czyści w pojedynczych momentach dnia, gdy cały dzień jak w 21.01 to nie usuwa
+    CH5Avg_mean = mean(CH5Avg,na.rm=TRUE),
+    CH6Avg_mean = mean(CH6Avg,na.rm=TRUE)
+  ) -> dane_dzienne
+
+
+
+dane_dzienne$CH4Avg_mean = round(dane_dzienne$CH4Avg_mean,2)
+dane_dzienne$CH5Avg_mean = round(dane_dzienne$CH5Avg_mean,2)
+dane_dzienne$CH6Avg_mean = round(dane_dzienne$CH6Avg_mean,2)
+
+
+dane_dzienne[is.na(dane_dzienne)] = 0
+
+
+dane_dzienne %>% 
+  gt() %>%
+  tab_header("Średnie wiatry wstyczniu 2011r.") %>%
+   cols_label(
+    dzień = "Dzień",
+    CH4Avg_mean = "CH4 (80.60m)",
+    CH5Avg_mean = "CH5 (60.90m)",
+    CH6Avg_mean = "CH6 (40.90m)",
+  ) %>%
+  tab_spanner(
+    label = "prędkość w m/s",
+    columns = c(CH4Avg_mean, CH5Avg_mean,CH6Avg_mean)) %>%
+  data_color(
+    columns = -dzień,
+    rows = 21,
+    palette = c('grey')
+  ) %>%
+  data_color(
+    columns = CH6Avg_mean,
+    rows = 22,
+    palette = c('grey')) %>%
+  tab_footnote(
+    footnote = "W tych dniach nastąpiły całodniowe przymarznięcia, brak danych",
+    locations = cells_body(columns = CH6Avg_mean, rows = 21) ) ->table
+
+
+
+div(style='height:800px; overflow-y: scroll', table)
+
+```
+
+
+
+
+
+
+
+
+
+
+
+# 12. Wykres średniego wiatru w poszczególnych dniach
+
+Na koniec przyjrzyjmy się, jak zmieniała się prędkość obserwowana poszczególnymi anemometrami, zaobserwowana na przestrzeni całego miesiąca.
+```{r}
+Urządzenia = rep(c('CH4','CH5','CH6'),31  )
+Dzień = rep(1:31, each = 3)
+Średni_wiatr=numeric(93)
+
+
+for (i in 0:30) {
+  for (j in 1:3){
+    Średni_wiatr[j+i*3] = dane_dzienne[[i+1,j+1]]
+    
+  }
+}
+
+matrix = data.frame(Anemometr = Urządzenia,Dzień=Dzień,Średni_wiatr = Średni_wiatr)
+
+
+
+fig = plot_ly(matrix) %>%
+  add_bars(x = ~Anemometr,y = ~Średni_wiatr,frame = ~Dzień ) %>%
+   animation_opts(
+    1000, easing = "elastic", redraw = FALSE
+  ) %>%
+  layout(
+    yaxis = list(title="Średni wiatr w m/s") ,
+    title = list(text = 'Średni wiatr każdego dnia z podziałem na anemometry',y=0.99),
+    showlegend = FALSE
+    
+  )
+
+
+
+fig
+
+
+
+```
+
+
+
+Wyraźnie widzimy przymarznięcia wszystkich urządzeń w dniu 21.01, oraz przymarznięcie anemometru CH6 dzień później.
+W tych dniach anemometry te były przez całą dobę niefunkcjonalne.
+
+Dodatkowo widzimy, że różnice w prędkościach miedzy anemometrami są niewielkie i praktycznie stałe, a wyższe anemometry obserwują stale wyższe wyniki od tych niżej położonych.
+Ma to sens, gdyż na większych wysokościach wiatr jest mocniejszy.
+
+
+
+
+
+</div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
